@@ -1,0 +1,60 @@
+# Ridgeline quote approval policy as configuration.
+# Source: data/approval_rules.md. Change thresholds here, not in code.
+
+version: 1
+
+# Rule 1: a quote specialist gives final sign-off on every quote.
+specialist_signoff_required: true
+
+pricing:
+  # Rule 3: contract price is valid when valid_from <= today <= valid_to (inclusive).
+  contract_validity_inclusive: true
+  # Rule 4: expired contract -> list price, and flag the line for the specialist.
+  flag_expired_contract: true
+  # Rule 5: proposed discount applies on top of the line price (contract or list).
+  discount_applies_on_top_of_line_price: true
+
+# Which discount the tiers below compare against (`field: discount_pct`):
+#   effective - rule 6: 1 - (net_total / list_total), in percent. Includes contract
+#               savings, so a 12% proposed discount on a contract price can be 15%+ off list.
+#   proposed  - the draft's proposed_discount_pct as entered.
+discount_basis: effective
+
+# Table "Who must approve".
+# Tiers are evaluated top to bottom; the first tier with a matching condition wins.
+# A tier with an empty `when_any` is the default.
+approval_tiers:
+  - name: vp_sales
+    approver_role: vp_sales
+    when_any:
+      - { field: discount_pct, op: gt, value: 25 }
+
+  - name: regional_manager
+    approver_role: regional_manager
+    match_customer_region: true
+    when_any:
+      - { field: discount_pct, op: gt, value: 15 }
+      - { field: net_total, op: gte, value: 25000 }
+
+  - name: specialist_only
+    approver_role: null
+    when_any: []
+
+# Rule 7: route to backup_approver_id when the approver is out of office today.
+out_of_office:
+  use_backup_approver: true
+  # Follow backup chains (e.g. U02 -> U04 -> U05) at most this many hops.
+  max_backup_hops: 3
+
+# Rules 8-10: lines/quotes that need a specialist before routing.
+specialist_review:
+  min_extraction_confidence: 0.85     # flag when confidence < this
+  flag_out_of_stock_all_warehouses: true
+  flag_part_not_found_in_stock_api: true
+  max_stock_age_hours: 24             # flag when stock as_of is older than this
+  max_reporting_export_age_hours: 36  # flag when reporting export is older than this
+
+# Rule 11: duplicates.
+duplicates:
+  window_hours: 24
+  match_on: [rfq_id, lines]   # lines = same part_number + quantity set
